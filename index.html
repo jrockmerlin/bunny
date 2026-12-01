@@ -161,6 +161,10 @@
   .ytwrap { display: none; position: absolute; right: 0; bottom: calc(100% + 10px); width: 200px; height: 113px; border-radius: 14px; overflow: hidden; border: 2px solid var(--line); box-shadow: var(--shadow); background: #000; }
   .ytwrap iframe { width: 100%; height: 100%; display: block; }
   .player-fab.has-yt .ytwrap { display: block; }
+  .tap-toast { position: fixed; left: 50%; transform: translateX(-50%) translateY(10px); bottom: calc(18px + env(safe-area-inset-bottom, 0px)); z-index: 41; background: var(--accent); color: #fff; font-family: var(--cute); font-size: 1.1rem; padding: .35rem 1rem; border-radius: 999px; box-shadow: 0 4px 0 var(--accent-deep); opacity: 0; pointer-events: none; transition: opacity .3s, transform .3s; animation: nudge 1.6s ease-in-out infinite; }
+  .tap-toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  @keyframes nudge { 0%,100%{ margin-bottom: 0 } 50%{ margin-bottom: 6px } }
+  @media (max-width: 560px) { .tap-toast { left: 16px; transform: none; bottom: calc(80px + env(safe-area-inset-bottom, 0px)); } .tap-toast.show { transform: none; } }
   @media (max-width: 480px) { .np b, .np small { max-width: 120px; } }
 
   /* physics */
@@ -239,6 +243,7 @@
   <div class="np"><b id="np-title">—</b><small id="np-sub">—</small></div>
   <audio id="audio" preload="none"></audio>
 </div>
+<div class="tap-toast" id="tap-toast" aria-hidden="true">♪ tap anywhere for music</div>
 
 <nav class="topbar">
   <div class="navpill" id="nav">
@@ -520,7 +525,12 @@
         width: 200, height: 113, videoId: (curTrack || TRACKS.home).yt,
         playerVars: { controls: 0, playsinline: 1, rel: 0, modestbranding: 1, disablekb: 1, fs: 0, iv_load_policy: 3 },
         events: {
-          onReady: function () { ytReady = true; playerEl.classList.add('has-yt'); npSub.textContent = curTrack.sub; },
+          onReady: function () {
+            ytReady = true; playerEl.classList.add('has-yt'); npSub.textContent = curTrack.sub;
+            wantPlaying = true;
+            try { yt.playVideo(); } catch (e) {}
+            setTimeout(function () { if (yt.getPlayerState() !== YT.PlayerState.PLAYING) armFirstTap(); }, 1500);
+          },
           onStateChange: function (e) {
             if (e.data === YT.PlayerState.PLAYING) playerEl.classList.add('playing');
             else if (e.data === YT.PlayerState.PAUSED) playerEl.classList.remove('playing');
@@ -537,6 +547,23 @@
     document.head.appendChild(s);
   })();
 
+  // autoplay was blocked: start on the first tap or key anywhere, and nudge until then
+  var tapToast = document.getElementById('tap-toast'), armed = false;
+  function armFirstTap() {
+    if (armed) return; armed = true;
+    tapToast.classList.add('show');
+    function go(ev) {
+      if (ev && ev.target && playerEl.contains(ev.target)) { cleanup(); return; } // the disc handles itself
+      wantPlaying = true;
+      if (ytReady) { try { yt.playVideo(); } catch (e) {} } else { audio.play().catch(function () {}); }
+      cleanup();
+    }
+    function cleanup() {
+      tapToast.classList.remove('show');
+      document.removeEventListener('pointerdown', go, true); document.removeEventListener('keydown', go, true); document.removeEventListener('touchstart', go, true);
+    }
+    document.addEventListener('pointerdown', go, true); document.addEventListener('keydown', go, true); document.addEventListener('touchstart', go, true);
+  }
   function setTrack(page) {
     var t = TRACKS[page] || TRACKS.home;
     if (curTrack === t) return;
