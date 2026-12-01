@@ -158,6 +158,9 @@
   .np b { font-size: .85rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 170px; }
   .np small { font-family: var(--cute); font-size: .95rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 170px; }
   .player-fab .vol { display: none; }
+  .ytwrap { display: none; position: absolute; right: 0; bottom: calc(100% + 10px); width: 200px; height: 113px; border-radius: 14px; overflow: hidden; border: 2px solid var(--line); box-shadow: var(--shadow); background: #000; }
+  .ytwrap iframe { width: 100%; height: 100%; display: block; }
+  .player-fab.has-yt .ytwrap { display: block; }
   @media (max-width: 480px) { .np b, .np small { max-width: 120px; } }
 
   /* physics */
@@ -231,6 +234,7 @@
 <canvas id="boom" aria-hidden="true"></canvas>
 
 <div class="player-fab" id="player">
+  <div class="ytwrap" id="ytwrap"><div id="yt"></div></div>
   <button class="disc" id="disc" aria-label="Play or pause"></button>
   <div class="np"><b id="np-title">—</b><small id="np-sub">—</small></div>
   <audio id="audio" preload="none"></audio>
@@ -498,29 +502,60 @@
 
   /* ---------- music overlay ---------- */
   var TRACKS = {
-    home:    { title: 'Waltzing on a Sunday', sub: 'Vertigo · the one that started it', src: 'audio/home.mp3' },
-    physics: { title: 'Melatonin',            sub: 'Vertigo · for the physics homework', src: 'audio/physics.mp3' },
-    craft:   { title: 'Gira Gira',            sub: 'Ado · your favourite of hers', src: 'audio/craft.mp3' },
-    music:   { title: 'Hold On Till May',     sub: 'Pierce the Veil ft. Lindsey Stamey of Vertigo', src: 'audio/music.mp3' },
-    cipher:  { title: 'King for a Day',       sub: 'Pierce the Veil', src: 'audio/cipher.mp3' },
-    message: { title: 'Bulletproof Love',     sub: 'Pierce the Veil · for you', src: 'audio/message.mp3' }
+    home:    { title: 'Waltzing on a Sunday', sub: 'Vertigo · the one that started it', src: 'audio/home.mp3', yt: 'YnzeyhCY-Aw' },
+    physics: { title: 'Melatonin',            sub: 'Vertigo · for the physics homework', src: 'audio/physics.mp3', yt: 'bIjvSCNR3WI' },
+    craft:   { title: 'Gira Gira',            sub: 'Ado · your favourite of hers', src: 'audio/craft.mp3', yt: 'sOiMD45QGLs' },
+    music:   { title: 'Hold On Till May',     sub: 'Pierce the Veil ft. Lindsey Stamey of Vertigo', src: 'audio/music.mp3', yt: 'nFoBBVmsgcc' },
+    cipher:  { title: 'King for a Day',       sub: 'Pierce the Veil', src: 'audio/cipher.mp3', yt: 'icXUkIfZxyg' },
+    message: { title: 'Bulletproof Love',     sub: 'Pierce the Veil · for you', src: 'audio/message.mp3', yt: 'fH4qaL7txno' }
   };
   var audio = document.getElementById('audio'), playerEl = document.getElementById('player'), discBtn = document.getElementById('disc');
   var npTitle = document.getElementById('np-title'), npSub = document.getElementById('np-sub');
-  var wantPlaying = false, curTrack = null;
+  var wantPlaying = false, curTrack = null, yt = null, ytReady = false;
+
+  // YouTube embedded player (official uploads). Loads on the hosted site; on hosts that block it, the mp3 fallback below is used.
+  window.onYouTubeIframeAPIReady = function () {
+    try {
+      yt = new YT.Player('yt', {
+        width: 200, height: 113, videoId: (curTrack || TRACKS.home).yt,
+        playerVars: { controls: 0, playsinline: 1, rel: 0, modestbranding: 1, disablekb: 1, fs: 0, iv_load_policy: 3 },
+        events: {
+          onReady: function () { ytReady = true; playerEl.classList.add('has-yt'); npSub.textContent = curTrack.sub; },
+          onStateChange: function (e) {
+            if (e.data === YT.PlayerState.PLAYING) playerEl.classList.add('playing');
+            else if (e.data === YT.PlayerState.PAUSED) playerEl.classList.remove('playing');
+            else if (e.data === YT.PlayerState.ENDED) { yt.seekTo(0); yt.playVideo(); }
+          },
+          onError: function () { npSub.textContent = '♪ this one won\'t embed, open it on youtube'; playerEl.classList.remove('playing'); }
+        }
+      });
+    } catch (e) {}
+  };
+  (function loadYT() {
+    var s = document.createElement('script'); s.src = 'https://www.youtube.com/iframe_api'; s.async = true;
+    s.onerror = function () {};
+    document.head.appendChild(s);
+  })();
+
   function setTrack(page) {
     var t = TRACKS[page] || TRACKS.home;
     if (curTrack === t) return;
     curTrack = t;
     npTitle.textContent = t.title; npSub.textContent = t.sub;
+    if (ytReady) { if (wantPlaying) yt.loadVideoById(t.yt); else yt.cueVideoById(t.yt); return; }
     audio.src = t.src; audio.load();
     if (wantPlaying) audio.play().catch(function () {});
   }
-  audio.addEventListener('error', function () { npSub.textContent = '♪ audio coming soon'; playerEl.classList.remove('playing'); });
+  audio.addEventListener('error', function () { if (!ytReady) { npSub.textContent = '♪ audio coming soon'; playerEl.classList.remove('playing'); } });
   audio.addEventListener('play', function () { playerEl.classList.add('playing'); });
   audio.addEventListener('pause', function () { playerEl.classList.remove('playing'); });
   audio.addEventListener('ended', function () { audio.currentTime = 0; audio.play().catch(function () {}); });
   discBtn.addEventListener('click', function () {
+    if (ytReady) {
+      if (yt.getPlayerState() === YT.PlayerState.PLAYING) { wantPlaying = false; yt.pauseVideo(); }
+      else { wantPlaying = true; yt.playVideo(); }
+      return;
+    }
     if (audio.paused) { wantPlaying = true; audio.play().catch(function () { npSub.textContent = '♪ audio coming soon'; }); }
     else { wantPlaying = false; audio.pause(); }
   });
